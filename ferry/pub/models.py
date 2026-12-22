@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
+from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -78,6 +79,50 @@ class PubTable(models.Model):
         return f"Table {self.number} @ {self.pub}"
 
 
+class PubBlackoutPeriodQuerySet(models.QuerySet):
+    def covering(self, day: date) -> PubBlackoutPeriodQuerySet:
+        return self.filter(start_date__lte=day, end_date__gte=day)
+
+
+PubBlackoutPeriodManager = models.Manager.from_queryset(PubBlackoutPeriodQuerySet)
+
+
+class PubBlackoutPeriod(models.Model):
+    """A span of dates, inclusive at both ends, during which pub events cannot be created."""
+
+    id = models.UUIDField(verbose_name="ID", primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    # Null when the blackout was created by a user who isn't linked to a person.
+    created_by = models.ForeignKey("accounts.Person", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True, editable=False)
+    updated_at = models.DateTimeField(auto_now=True, editable=False)
+
+    objects = PubBlackoutPeriodManager()
+
+    class Meta:
+        ordering = ("start_date",)
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(start_date__lte=models.F("end_date")),
+                name="blackout_start_not_after_end",
+                violation_error_message="The start date must not be after the end date",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.start_date} to {self.end_date})"
+
+
+def validate_not_in_blackout(timestamp: datetime) -> None:
+    """Raise a ValidationError if pub events cannot be created at this time."""
+    day = timezone.localdate(timestamp)
+    if blackout := PubBlackoutPeriod.objects.covering(day).first():
+        raise ValidationError(f"Pubs cannot be created on {day} because of the blackout period: {blackout.name}")
+
+
 class PubEventQuerySet(models.QuerySet):
     def for_user(self, user: User) -> PubEventQuerySet:
         return self.all()
@@ -113,6 +158,12 @@ class PubEvent(models.Model):
 
     def __str__(self) -> str:
         return f"Pub at {self.pub} on {self.timestamp.date()}"
+
+    def clean(self) -> None:
+        super().clean()
+        # Only new events are checked, so existing events can still be edited.
+        if self._state.adding and self.timestamp:
+            validate_not_in_blackout(self.timestamp)
 
     @property
     def is_past(self) -> bool:

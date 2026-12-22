@@ -1,11 +1,20 @@
 from typing import Any, Never
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.utils.serializer_helpers import ReturnDict
 
 from ferry.accounts.api.serializers import PersonLinkForPubEventSerializer
 from ferry.accounts.models import Person
-from ferry.pub.models import Pub, PubEvent, PubEventAttendanceTombstone, PubEventBooking, PubTable
+from ferry.pub.models import (
+    Pub,
+    PubBlackoutPeriod,
+    PubEvent,
+    PubEventAttendanceTombstone,
+    PubEventBooking,
+    PubTable,
+    validate_not_in_blackout,
+)
 from ferry.pub.repository import get_attendance_tombstones_for_pub_event, get_attendees_for_pub_event
 
 
@@ -13,6 +22,12 @@ class PubSerializer(serializers.ModelSerializer):
     class Meta:
         model = Pub
         fields = ("id", "name", "emoji", "map_url", "menu_url", "booking_url", "is_default")
+
+
+class PubBlackoutPeriodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PubBlackoutPeriod
+        fields = ("id", "name", "start_date", "end_date", "created_by")
 
 
 class PubEventPubField(serializers.PrimaryKeyRelatedField):
@@ -74,6 +89,15 @@ class PubEventSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def validate_timestamp(self, value: Any) -> Any:
+        # Only new events are checked, so existing events can still be edited.
+        if self.instance is None:
+            try:
+                validate_not_in_blackout(value)
+            except DjangoValidationError as e:
+                raise serializers.ValidationError(e.messages) from e
+        return value
 
     def get_attendees(self, pub_event: PubEvent) -> ReturnDict:
         attendees = get_attendees_for_pub_event(pub_event)

@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from ferry.accounts.models import Person
 from ferry.pub.api.serializers import (
+    PubBlackoutPeriodSerializer,
     PubEventAddRemoveAttendeeSerializer,
     PubEventAttendanceTombstoneCreateSerializer,
     PubEventAttendanceTombstoneSerializer,
@@ -21,6 +22,7 @@ from ferry.pub.api.serializers import (
 )
 from ferry.pub.models import (
     Pub,
+    PubBlackoutPeriod,
     PubEvent,
     PubEventAttendanceTombstone,
     PubEventBooking,
@@ -45,6 +47,20 @@ class PubViewset(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self) -> PubQuerySet:
         assert self.request.user.is_authenticated
         return Pub.objects.for_user(self.request.user).active()
+
+
+@extend_schema_view(
+    list=extend_schema(tags=["Pub - Blackout Periods"]),
+    retrieve=extend_schema(tags=["Pub - Blackout Periods"]),
+)
+class PubBlackoutPeriodViewset(viewsets.ReadOnlyModelViewSet):
+    serializer_class = PubBlackoutPeriodSerializer
+    queryset = PubBlackoutPeriod.objects.all()
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = {
+        "start_date": ["exact", "gte", "lte"],
+        "end_date": ["exact", "gte", "lte"],
+    }
 
 
 class PubEventObjectPermission(permissions.BasePermission):

@@ -8,6 +8,7 @@ from emoji_picker.widgets import EmojiPickerTextInputAdmin
 
 from ferry.pub.models import (
     Pub,
+    PubBlackoutPeriod,
     PubEvent,
     PubEventAttendanceTombstone,
     PubEventBooking,
@@ -101,6 +102,17 @@ class PubEventAdmin(admin.ModelAdmin):
     )
 
 
+class PubBlackoutPeriodAdmin(admin.ModelAdmin):
+    readonly_fields = ("id", "created_by", "created_at", "updated_at")
+    fields = ("id", "name", "start_date", "end_date", "created_by", "created_at", "updated_at")
+    list_display = ("name", "start_date", "end_date", "created_by")
+
+    def save_model(self, request: HttpRequest, obj: PubBlackoutPeriod, form: Any, change: bool) -> None:  # noqa: FBT001
+        if not change:
+            obj.created_by = getattr(request.user, "person", None)
+        super().save_model(request, obj, form, change)
+
+
 class PubEventAttendanceTombstoneAdmin(admin.ModelAdmin):
     readonly_fields = ("id", "created_at", "updated_at")
     fields = ("id", "person", "pub_event", "created_at", "updated_at")
@@ -112,5 +124,6 @@ class PubEventAttendanceTombstoneAdmin(admin.ModelAdmin):
 
 admin.site.register(Pub, PubAdmin)
 admin.site.register(PubTable, PubTableAdmin)
+admin.site.register(PubBlackoutPeriod, PubBlackoutPeriodAdmin)
 admin.site.register(PubEvent, PubEventAdmin)
 admin.site.register(PubEventAttendanceTombstone, PubEventAttendanceTombstoneAdmin)
